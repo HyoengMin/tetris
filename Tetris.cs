@@ -42,6 +42,9 @@ public class Game
     public string Message = "";
     public double MessageLeft;
 
+    public Action<Sfx> OnSound;                    // 소리를 낼 순간을 화면 쪽에 알림
+    void Emit(Sfx s) { if (OnSound != null) OnSound(s); }
+
     readonly Random rng;
     double fall, lockTime;
     int lockResets;
@@ -119,6 +122,7 @@ public class Game
     {
         if (!Active || !Fits(X + dx, Y, Rot)) return false;
         X += dx; Moved();
+        Emit(Sfx.Move);
         return true;
     }
 
@@ -140,6 +144,7 @@ public class Game
             if (Fits(X + k[0], Y - k[1], to))
             {
                 X += k[0]; Y -= k[1]; Rot = to; Moved();
+                Emit(Sfx.Rotate);
                 return true;
             }
         return false;
@@ -158,6 +163,7 @@ public class Game
         int y = GhostY();
         Score += (y - Y) * 2;
         Y = y;
+        Emit(Sfx.Drop);
         Lock();
     }
 
@@ -168,6 +174,7 @@ public class Game
         Hold = Type;
         Spawn(old < 0 ? TakeNext() : old);
         HoldUsed = true;
+        Emit(Sfx.Hold);
     }
 
     void Lock()
@@ -195,6 +202,8 @@ public class Game
         Combo++;
         Score += (pts[n] + 50 * Combo) * Level;
         Lines += n;
+        Emit(n == 4 ? Sfx.Tetris : n == 3 ? Sfx.Clear3 : n == 2 ? Sfx.Clear2 : Sfx.Clear1);
+        if (Lines / 10 + 1 > Level) Emit(Sfx.LevelUp);
         Level = Lines / 10 + 1;
         Message = names[n] + (Combo > 0 ? "  " + Combo + " 콤보" : "");
         MessageLeft = 1.4;
@@ -239,7 +248,7 @@ public class Game
         {
             fall = 0;
             lockTime += dt;
-            if (lockTime >= LockDelay) Lock();
+            if (lockTime >= LockDelay) { Emit(Sfx.Land); Lock(); }
         }
     }
 }
@@ -261,6 +270,7 @@ public class TetrisForm : Form
         Panel_ = Color.FromArgb(52, 42, 65), Ink = Color.FromArgb(246, 240, 250), Dim = Color.FromArgb(178, 165, 192);
 
     public Game G = new Game();
+    public readonly SoundBank Sound = new SoundBank();
     public Screen_ State = Screen_.Title;
     public int Best;
     readonly string bestFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tetris-best.txt");
@@ -325,6 +335,7 @@ public class TetrisForm : Form
     {
         if (!G.Over || State != Screen_.Playing) return;
         State = Screen_.Over;
+        Sound.Play(Sfx.Over);
         SaveBest();
     }
 
@@ -335,7 +346,7 @@ public class TetrisForm : Form
         try { File.WriteAllText(bestFile, Best.ToString()); } catch (Exception) { }
     }
 
-    void NewGame() { SaveBest(); G = new Game(); held.Clear(); dir = 0; State = Screen_.Playing; }
+    void NewGame() { SaveBest(); G = new Game(); G.OnSound = delegate(Sfx s) { Sound.Play(s); }; held.Clear(); dir = 0; State = Screen_.Playing; }
 
     void Pause() { State = Screen_.Paused; held.Clear(); dir = 0; Invalidate(); }
 
@@ -346,6 +357,13 @@ public class TetrisForm : Form
         Keys k = e.KeyCode;
         if (!held.Add(k)) return;                  // 윈도우의 키 반복은 무시하고 직접 처리
 
+        if (k == Keys.M)
+        {
+            Sound.Muted = !Sound.Muted;
+            if (Sound.Muted) Sound.Stop();
+            Invalidate();
+            return;
+        }
         if (State != Screen_.Playing)
         {
             if (State == Screen_.Paused && (k == Keys.P || k == Keys.Escape || k == Keys.Enter)) State = Screen_.Playing;
@@ -389,6 +407,12 @@ public class TetrisForm : Form
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e) { SaveBest(); base.OnFormClosing(e); }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { timer.Dispose(); Sound.Dispose(); }
+        base.Dispose(disposing);
+    }
 
     protected override void OnPaint(PaintEventArgs e) { Render(e.Graphics, ClientSize); }
 
@@ -471,7 +495,8 @@ public class TetrisForm : Form
             for (int i = 0; i < 5 && i < G.Next.Count; i++) Mini(g, G.Next[i], R + PW / 2, 90 + i * 62, 20, 255);
 
         string[,] help = { { "← →", "이동" }, { "↓", "내리기" }, { "↑ X", "회전" }, { "Z", "반대 회전" },
-                           { "Space", "바로 놓기" }, { "C", "보관" }, { "P", "일시정지" }, { "R", "새 게임" } };
+                           { "Space", "바로 놓기" }, { "C", "보관" }, { "P", "일시정지" }, { "R", "새 게임" },
+                           { "M", Sound.Muted ? "소리 켜기" : "소리 끄기" } };
         for (int i = 0; i < help.GetLength(0); i++)
         {
             Say(g, help[i, 0], fLabel, Ink, R, 404 + i * 32);
