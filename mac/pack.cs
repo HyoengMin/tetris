@@ -22,6 +22,7 @@ int Pack(string rid, string name)
     if (Directory.Exists(app)) Directory.Delete(app, true);
     string exeDir = Path.Combine(contents, "MacOS");
     int code = Run(dotnet, "publish", Path.Combine(mac, "Tetris.Mac.csproj"), "-c", "Release", "-r", rid, "--self-contained",
+        "-p:PublishSingleFile=true",   // 따로 놓인 .dll은 압축하면 서명이 사라지므로 실행 파일에 합친다
         "--artifacts-path", Path.Combine(work, "build"), "-o", exeDir, "-v", "q", "--nologo");
     if (code != 0) return code;
     File.WriteAllText(Path.Combine(contents, "Info.plist"), """

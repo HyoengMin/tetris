@@ -9,13 +9,34 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  windows:   # Windows에서 만든 파일도 맥에서 열리는지 본다
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: .\build-mac.bat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: built-on-windows
+          path: mac/dist
+          retention-days: 3
+
   mac:
+    needs: windows
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, file: Tetris-mac-apple-silicon }
+          - { os: macos-latest, file: Tetris-mac-apple-silicon }
           - { os: macos-15-intel, file: Tetris-mac-intel }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -38,7 +59,15 @@ jobs:
         run: dotnet run mac/pack.cs
       - name: 압축을 풀어 서명을 확인하고 실행
         if: ${{ !cancelled() }}
-        run: bash mac/tests/run-app.sh "mac/dist/${{ matrix.file }}.tar.gz"
+        run: bash mac/tests/run-app.sh "mac/dist/${{ matrix.file }}.tar.gz" 맥빌드
+      - uses: actions/download-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: built-on-windows
+          path: from-windows
+      - name: Windows에서 만든 앱 실행
+        if: ${{ !cancelled() }}
+        run: bash mac/tests/run-app.sh "from-windows/${{ matrix.file }}.tar.gz" 윈도우빌드 unsealed
       - uses: actions/upload-artifact@v4
         if: always()
         with:
