@@ -57,6 +57,9 @@ namespace TetrisMac
             timer.Start();
         }
 
+        // 테스트에서 실제 시계 대신 Advance로 시간을 직접 넘길 때 쓴다
+        public void StopClock() { timer.Stop(); }
+
         public void Shutdown() { timer.Stop(); SaveBest(); Sound.Dispose(); }
 
         void Tick()

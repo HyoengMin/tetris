@@ -26,6 +26,7 @@ namespace TetrisMac
         static GameWindow Open()
         {
             GameWindow w = new GameWindow(new GameView(best, new SilentSound()));
+            w.View.StopClock();                        // 컴퓨터가 느려도 결과가 같도록
             w.Show(); w.View.Focus();
             return w;
         }
@@ -70,6 +71,7 @@ namespace TetrisMac
             Tap(w, Key.Enter);
             Check(v.State == GameView.Screen_.Playing, "Enter로 시작한다");
 
+            v.G.Spawn(2);                              // I 조각이면 벽까지 3칸뿐이라 결과가 달라진다
             int x = v.G.X;
             Tap(w, Key.Left);
             Check(v.G.X == x - 1, "왼쪽 키로 한 칸 움직인다");
