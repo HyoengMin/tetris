@@ -24,3 +24,7 @@ Windows 10/11에 기본으로 들어 있는 .NET Framework 컴파일러를 사�
 | M | 소리 끄기 / 켜기 |
 
 최고 점수는 실행 파일 옆의 `tetris-best.txt`에 저장됩니다. 그 폴더에 쓸 수 없으면 `%LOCALAPPDATA%\Tetris`에 저장됩니다.
+
+## 개발 기록
+
+만든 과정, 코드 구조, 이어서 작업하는 방법은 [docs/history.md](docs/history.md)에 있습니다.
