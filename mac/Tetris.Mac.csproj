@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Tetris</AssemblyName>
+    <RootNamespace>TetrisMac</RootNamespace>
+    <Version>1.2.0</Version>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- 게임 규칙과 효과음은 Windows 버전과 같은 파일을 쓴다 -->
+    <Compile Include="../Game.cs;../Sound.cs" />
+    <Compile Include="Program.cs;GameView.cs;MacSound.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Simple" Version="12.2.2" />
+  </ItemGroup>
+</Project>

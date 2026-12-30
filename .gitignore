@@ -2,3 +2,6 @@
 *.zip
 tetris-best.txt
 tests/bin/
+bin/
+obj/
+mac/dist/
