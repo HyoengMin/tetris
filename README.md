@@ -13,7 +13,7 @@ Windows 10/11에 기본으로 들어 있는 .NET Framework 컴파일러를 사�
 
 macOS 14 이상을 권장합니다. 맥에 따로 설치할 것은 없습니다.
 
-1. 맥에 맞는 파일을 받아 더블 클릭해 압축을 풉니다. M1 이후 맥은 `Tetris-mac-apple-silicon.tar.gz`, 인텔 맥은 `Tetris-mac-intel.tar.gz`입니다.
+1. 맥에 맞는 파일을 받아 더블 클릭해 압축을 풉니다. M1 이후 맥은 [Tetris-mac-apple-silicon.tar.gz](https://github.com/HyoengMin/tetris/releases/latest/download/Tetris-mac-apple-silicon.tar.gz), 인텔 맥은 [Tetris-mac-intel.tar.gz](https://github.com/HyoengMin/tetris/releases/latest/download/Tetris-mac-intel.tar.gz)입니다.
 2. `Tetris.app`을 응용 프로그램 폴더로 옮깁니다.
 3. Apple 개발자 인증이 없는 앱이라 처음에는 막힙니다. 터미널에서 아래 명령을 한 번 실행한 뒤 엽니다.
 
