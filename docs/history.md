@@ -21,7 +21,7 @@ Claude Code와 나눈 대화를 정리한 문서입니다. 대화 전문이 아�
 
 맥 버전까지 `main`에 합쳤습니다. **v1.2.0은 아직 게시하지 않았고** 최신 릴리스는 v1.1.1입니다. 그래서 README의 맥용 받기 링크는 게시한 뒤부터 동작합니다.
 
-1. **애플 실리콘 테스트 결과 확인:** [main의 테스트](https://github.com/HyoengMin/tetris/actions/runs/52776363281)에서 Windows 빌드와 인텔 맥은 통과했고, 애플 실리콘은 GitHub의 맥이 밀려 대기 중이었습니다. 합치기 전 코드로는 [애플 실리콘도 모두 통과](https://github.com/HyoengMin/tetris/actions/runs/52766007778)했고, 그 뒤 게임 동작은 바뀌지 않았습니다.
+1. **애플 실리콘 테스트 결과 확인:** [main의 테스트 목록](https://github.com/HyoengMin/tetris/actions/workflows/mac.yml?query=branch%3Amain)에서 가장 최근 결과를 봅니다. [이전 실행](https://github.com/HyoengMin/tetris/actions/runs/52776363281)에서 Windows 빌드와 인텔 맥은 통과했지만, 애플 실리콘은 GitHub의 맥이 부족해 시작도 못 하고 취소됐습니다. 또 취소되면 그 페이지에서 **Re-run failed jobs**를 누릅니다. 합치기 전 코드로는 [애플 실리콘도 모두 통과](https://github.com/HyoengMin/tetris/actions/runs/52766007778)했고, 그 뒤 게임 동작은 바뀌지 않았습니다.
 2. **v1.2.0 게시:** 아래 "새 버전 릴리스하는 방법"대로 파일 3개를 만들어 올립니다. 설명은 [releases/v1.2.0.md](releases/v1.2.0.md)를 붙여넣습니다. 만들어 둔 파일은 저장소에 없으므로 새 PC에서는 다시 만들거나 받아야 합니다.
 3. **맥에서 직접 해보기:** 아래 "남은 확인 사항"을 확인합니다.
 
