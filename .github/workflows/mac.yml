@@ -28,26 +28,17 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: 화면, 입력, 소리 테스트
-        run: dotnet run --project mac/tests -- shots
+        run: |
+          set -o pipefail
+          dotnet run --project mac/tests -- shots | tee test.txt || code=$?
+          echo "::notice title=테스트::$(grep -E '실패|건너뜀|소리|통과 [0-9]' test.txt | tr '\n' '/')"
+          exit ${code:-0}
       - name: 앱 만들기
         if: ${{ !cancelled() }}
         run: dotnet run mac/pack.cs
       - name: 압축을 풀어 서명을 확인하고 실행
         if: ${{ !cancelled() }}
-        run: |
-          mkdir -p run shots && tar -xzf "mac/dist/${{ matrix.file }}.tar.gz" -C run
-          codesign --verify --deep --strict --verbose=2 run/Tetris.app
-          open run/Tetris.app
-          sleep 10
-          screencapture -x shots/app-title.png || true
-          osascript -e 'tell application "System Events" to key code 36' || true
-          sleep 3
-          screencapture -x shots/app-playing.png || true
-          pgrep -fl Tetris.app/Contents/MacOS/Tetris
-          osascript -e 'tell application "Tetris" to quit' || true
-          sleep 3
-          if pgrep -f Tetris.app/Contents/MacOS/Tetris; then echo "종료되지 않음"; exit 1; fi
-          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep Tetris && exit 1 || true
+        run: bash mac/tests/run-app.sh "mac/dist/${{ matrix.file }}.tar.gz"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
