@@ -47,7 +47,8 @@ public class Game
 
     readonly Random rng;
     double fall, lockTime;
-    int lockResets;
+    int lockResets, lowest;                        // lowest: 이 조각이 내려간 가장 낮은 위치
+    int waitDx, waitRot; bool waitHold;            // 줄이 지워지는 동안 누른 키
 
     public Game() : this(new Random()) { }
     public Game(Random r) { rng = r; Spawn(TakeNext()); }
@@ -79,6 +80,7 @@ public class Game
         fall = 0; lockTime = 0; lockResets = 0;
         if (!Fits(X, Y, Rot)) { Over = true; return; }
         if (Fits(X, Y + 1, Rot)) Y++;
+        lowest = Y;
     }
 
     public static List<Point> Cells(int type, int rot)
@@ -113,13 +115,23 @@ public class Game
         return y;
     }
 
+    // 바닥에 닿은 상태에서 움직일 때만 굳는 시간을 늘려 준다 (횟수 제한)
     void Moved()
     {
+        if (Y >= lowest && Fits(X, Y + 1, Rot)) return;
         if (lockResets < MaxLockResets) { lockTime = 0; lockResets++; }
+    }
+
+    // 더 낮은 줄로 내려갔을 때만 처음부터 다시 센다. 제자리 회전으로 무한정 버티지 못하게 한다
+    void Descended()
+    {
+        if (Y <= lowest) return;
+        lowest = Y; lockTime = 0; lockResets = 0;
     }
 
     public bool Move(int dx)
     {
+        if (Clearing.Count > 0) waitDx = dx;
         if (!Active || !Fits(X + dx, Y, Rot)) return false;
         X += dx; Moved();
         Emit(Sfx.Move);
@@ -128,6 +140,7 @@ public class Game
 
     public bool Rotate(int dir)
     {
+        if (Clearing.Count > 0) waitRot = dir;
         if (!Active || Type == 1) return false;
         int to = (Rot + dir + 4) % 4;
         int[][] kicks;
@@ -153,7 +166,8 @@ public class Game
     public bool SoftDrop()
     {
         if (!Active || !Fits(X, Y + 1, Rot)) return false;
-        Y++; Score++; fall = 0; lockTime = 0;
+        Y++; Score++; fall = 0;
+        Descended();
         return true;
     }
 
@@ -169,6 +183,7 @@ public class Game
 
     public void HoldPiece()
     {
+        if (Clearing.Count > 0) waitHold = true;
         if (!Active || HoldUsed) return;
         int old = Hold;
         Hold = Type;
@@ -220,6 +235,12 @@ public class Game
         }
         Clearing.Clear();
         Spawn(TakeNext());
+
+        int dx = waitDx, rot = waitRot; bool hold = waitHold;
+        waitDx = waitRot = 0; waitHold = false;
+        if (hold) HoldPiece();
+        if (rot != 0) Rotate(rot);
+        if (dx != 0) Move(dx);
     }
 
     public double FallInterval()
@@ -242,7 +263,7 @@ public class Game
         {
             fall += dt;
             double step = FallInterval();
-            while (fall >= step && Fits(X, Y + 1, Rot)) { fall -= step; Y++; lockTime = 0; }
+            while (fall >= step && Fits(X, Y + 1, Rot)) { fall -= step; Y++; Descended(); }
         }
         else
         {
@@ -274,6 +295,7 @@ public class TetrisForm : Form
     public Screen_ State = Screen_.Title;
     public int Best;
     readonly string bestFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tetris-best.txt");
+    readonly string bestFallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tetris", "tetris-best.txt");
 
     readonly Timer timer = new Timer();
     readonly Stopwatch clock = Stopwatch.StartNew();
@@ -303,7 +325,7 @@ public class TetrisForm : Form
         double s = Math.Min(dpi * 1.1, Math.Min(area.Height * 0.88 / VH, area.Width * 0.9 / VW));
         ClientSize = new Size((int)(VW * s), (int)(VH * s));
         MinimumSize = new Size(400, 460);
-        try { int.TryParse(File.ReadAllText(bestFile), out Best); } catch (Exception) { }
+        Best = LoadBest();
 
         timer.Interval = 15;
         timer.Tick += delegate { Tick(); };
@@ -342,19 +364,45 @@ public class TetrisForm : Form
     void SaveBest()
     {
         if (G.Score <= Best) return;
-        Best = G.Score;
-        try { File.WriteAllText(bestFile, Best.ToString()); } catch (Exception) { }
+        int saved = LoadBest();                    // 다른 창에서 더 높은 점수를 저장했을 수 있음
+        Best = Math.Max(G.Score, saved);
+        if (saved >= G.Score) return;
+        if (WriteBest(bestFile)) return;
+        try { Directory.CreateDirectory(Path.GetDirectoryName(bestFallback)); } catch (Exception) { }
+        WriteBest(bestFallback);                   // 실행 폴더에 쓸 수 없을 때
     }
 
-    void NewGame() { SaveBest(); G = new Game(); G.OnSound = delegate(Sfx s) { Sound.Play(s); }; held.Clear(); dir = 0; State = Screen_.Playing; }
+    bool WriteBest(string path)
+    {
+        try { File.WriteAllText(path, Best.ToString()); return true; } catch (Exception) { return false; }
+    }
 
-    void Pause() { State = Screen_.Paused; held.Clear(); dir = 0; Invalidate(); }
+    int LoadBest() { return Math.Max(ReadBest(bestFile), ReadBest(bestFallback)); }
+
+    static int ReadBest(string path)
+    {
+        int v = 0;
+        try { if (File.Exists(path)) int.TryParse(File.ReadAllText(path), out v); } catch (Exception) { }
+        return Math.Max(0, v);
+    }
+
+    void NewGame() { SaveBest(); G = new Game(); G.OnSound = delegate(Sfx s) { Sound.Play(s); }; Resume(); }
+
+    // held는 실제로 눌린 키이므로 여기서 비우지 않는다. 비우면 길게 누른 키가 다시 눌린 것으로 처리된다
+    void Resume() { dir = HeldDir(); dirTime = softTime = 0; State = Screen_.Playing; }
+
+    void Pause() { State = Screen_.Paused; Invalidate(); }
+
+    int HeldDir() { return held.Contains(Keys.Left) ? -1 : held.Contains(Keys.Right) ? 1 : 0; }
+
+    [DllImport("imm32.dll")] static extern int ImmGetVirtualKey(IntPtr hwnd);
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (e.Alt) { base.OnKeyDown(e); return; }  // Alt+F4 등은 그대로
         e.Handled = e.SuppressKeyPress = true;
         Keys k = e.KeyCode;
+        if (k == Keys.ProcessKey) k = (Keys)ImmGetVirtualKey(Handle);   // 한글 입력기가 가로챈 키
         if (!held.Add(k)) return;                  // 윈도우의 키 반복은 무시하고 직접 처리
 
         if (k == Keys.M)
@@ -366,7 +414,7 @@ public class TetrisForm : Form
         }
         if (State != Screen_.Playing)
         {
-            if (State == Screen_.Paused && (k == Keys.P || k == Keys.Escape || k == Keys.Enter)) State = Screen_.Playing;
+            if (State == Screen_.Paused && (k == Keys.P || k == Keys.Escape || k == Keys.Enter)) Resume();
             else if (State == Screen_.Paused && k == Keys.R) NewGame();
             else if (State != Screen_.Paused && (k == Keys.Enter || k == Keys.R)) NewGame();
             Invalidate();
@@ -393,7 +441,7 @@ public class TetrisForm : Form
         held.Remove(e.KeyCode);
         if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right)
         {
-            int d = held.Contains(Keys.Left) ? -1 : held.Contains(Keys.Right) ? 1 : 0;
+            int d = HeldDir();
             if (d != dir) { dir = d; dirTime = 0; }
         }
         base.OnKeyUp(e);
@@ -410,7 +458,7 @@ public class TetrisForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { timer.Dispose(); Sound.Dispose(); }
+        if (disposing) { timer.Dispose(); Sound.Dispose(); ClearSprites(); }
         base.Dispose(disposing);
     }
 
@@ -421,7 +469,12 @@ public class TetrisForm : Form
         g.Clear(Bg);
         float s = Math.Min(size.Width / (float)VW, size.Height / (float)VH);
         if (s <= 0) return;
-        g.TranslateTransform((size.Width - VW * s) / 2, (size.Height - VH * s) / 2);
+        int px = (int)(Cell * s);                  // 칸을 정수 픽셀로 맞춰 선명하고 빠르게 그림
+        if (px < 1) return;
+        s = px / (float)Cell;
+        offX = (int)((size.Width - VW * s) / 2); offY = (int)((size.Height - VH * s) / 2);
+        if (px != cellPx) { ClearSprites(); cellPx = px; }
+        g.TranslateTransform(offX, offY);
         g.ScaleTransform(s, s);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
@@ -431,6 +484,34 @@ public class TetrisForm : Form
         if (State == Screen_.Title) Overlay(g, "테트리스", "Enter 키로 시작");
         else if (State == Screen_.Paused) Overlay(g, "일시정지", "P 계속하기   R 새 게임");
         else if (State == Screen_.Over) Overlay(g, "게임 오버", G.Score.ToString("N0") + "점   Enter 다시 하기");
+    }
+
+    // 큰 블록은 색마다 한 번만 그려 두고 복사한다
+    readonly Bitmap[] sprites = new Bitmap[7];
+    int cellPx, offX, offY;
+
+    void ClearSprites()
+    {
+        for (int i = 0; i < sprites.Length; i++)
+            if (sprites[i] != null) { sprites[i].Dispose(); sprites[i] = null; }
+    }
+
+    void BoardBlock(Graphics g, int type, int col, int row)
+    {
+        if (sprites[type] == null)
+        {
+            Bitmap b = new Bitmap(cellPx, cellPx, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            using (Graphics bg = Graphics.FromImage(b))
+            {
+                bg.SmoothingMode = SmoothingMode.AntiAlias;
+                Block(bg, type, 0, 0, cellPx, 255);
+            }
+            sprites[type] = b;
+        }
+        GraphicsState st = g.Save();
+        g.ResetTransform();
+        g.DrawImage(sprites[type], new Rectangle(offX + (BX / Cell + col) * cellPx, offY + (BY / Cell + row) * cellPx, cellPx, cellPx));
+        g.Restore(st);
     }
 
     void DrawBoard(Graphics g)
@@ -445,7 +526,7 @@ public class TetrisForm : Form
         }
         for (int y = Game.Hidden; y < Game.H; y++)
             for (int x = 0; x < Game.W; x++)
-                if (G.Board[y, x] != 0) Block(g, G.Board[y, x] - 1, BX + x * Cell, BY + (y - Game.Hidden) * Cell, Cell);
+                if (G.Board[y, x] != 0) BoardBlock(g, G.Board[y, x] - 1, x, y - Game.Hidden);
 
         if (G.Clearing.Count > 0)
         {
@@ -459,7 +540,7 @@ public class TetrisForm : Form
             int ghost = G.GhostY();
             foreach (Point c in Game.Cells(G.Type, G.Rot))
             {
-                int gy = ghost + c.Y - Game.Hidden, py = G.Y + c.Y - Game.Hidden, px = BX + (G.X + c.X) * Cell;
+                int gy = ghost + c.Y - Game.Hidden, px = BX + (G.X + c.X) * Cell;
                 if (gy >= 0)
                     using (Pen p = new Pen(Color.FromArgb(170, Colors[G.Type]), 2))
                     using (GraphicsPath r = Round(px + 3, BY + gy * Cell + 3, Cell - 6, Cell - 6, 5)) g.DrawPath(p, r);
@@ -467,7 +548,7 @@ public class TetrisForm : Form
             foreach (Point c in Game.Cells(G.Type, G.Rot))
             {
                 int py = G.Y + c.Y - Game.Hidden;
-                if (py >= 0) Block(g, G.Type, BX + (G.X + c.X) * Cell, BY + py * Cell, Cell);
+                if (py >= 0) BoardBlock(g, G.Type, G.X + c.X, py);
             }
         }
         if (G.MessageLeft > 0 && State == Screen_.Playing)
@@ -507,7 +588,10 @@ public class TetrisForm : Form
     void Stat(Graphics g, string label, int value, int x, int y)
     {
         Say(g, label, fLabel, Dim, x, y);
-        Say(g, value.ToString("N0"), fNum, Ink, x, y + 19);
+        string t = value.ToString("N0");
+        float w = g.MeasureString(t, fNum, 1000, StringFormat.GenericTypographic).Width;
+        if (w <= 120) Say(g, t, fNum, Ink, x, y + 19);
+        else using (Font f = F(fNum.Size * 120 / w, true)) Say(g, t, f, Ink, x, y + 21);   // 큰 점수가 게임판을 침범하지 않게
     }
 
     void Mini(Graphics g, int type, int cx, int cy, int cell, int alpha)
@@ -521,8 +605,6 @@ public class TetrisForm : Form
         foreach (Point c in cells)
             Block(g, type, cx + (c.X - (x0 + x1) / 2f) * cell, cy + (c.Y - (y0 + y1) / 2f) * cell, cell, alpha);
     }
-
-    static void Block(Graphics g, int type, float x, float y, float c) { Block(g, type, x, y, c, 255); }
 
     static void Block(Graphics g, int type, float x, float y, float c, int alpha)
     {

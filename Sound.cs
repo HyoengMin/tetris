@@ -32,21 +32,23 @@ public class SoundBank : IDisposable
     [DllImport("winmm.dll")] static extern int waveOutReset(IntPtr h);
     [DllImport("winmm.dll")] static extern int waveOutClose(IntPtr h);
 
-    class Voice { public IntPtr Out, Hdr, Data; }
+    class Voice { public IntPtr Out, Hdr, Data; public uint Bytes; }
 
     static readonly int HdrSize = Marshal.SizeOf(typeof(WaveHdr));
     readonly Dictionary<Sfx, Voice> voices = new Dictionary<Sfx, Voice>();
     readonly BlockingCollection<Sfx> queue = new BlockingCollection<Sfx>();
     readonly Thread worker;
     public volatile bool Muted;
-    public int Ready { get { return voices.Count; } }
+    int retryAt;                                   // 장치 열기에 실패하면 이 시각까지 쉰다
+    public int Ready { get { int n = 0; foreach (Voice v in voices.Values) if (v.Out != IntPtr.Zero) n++; return n; } }
 
     public SoundBank()
     {
+        bool device = true;                        // 소리 장치가 없으면 조용히 진행하고, 나중에 다시 시도
         foreach (Sfx s in Enum.GetValues(typeof(Sfx)))
         {
-            Voice v = Open(Samples(s));
-            if (v == null) break;                  // 소리 장치가 없으면 조용히 진행
+            Voice v = Create(Samples(s));
+            if (device) device = Open(v);
             voices[s] = v;
         }
         // 재생 호출이 10ms쯤 걸릴 수 있어 화면이 끊기지 않게 따로 처리
@@ -55,33 +57,62 @@ public class SoundBank : IDisposable
         worker.Start();
     }
 
-    static Voice Open(short[] pcm)
+    static Voice Create(short[] pcm)
     {
-        WaveFormat f = new WaveFormat { Tag = 1, Channels = 1, Rate = Rate, BytesPerSec = Rate * 2, Align = 2, Bits = 16 };
-        Voice v = new Voice();
-        if (waveOutOpen(out v.Out, 0xFFFFFFFF, ref f, IntPtr.Zero, IntPtr.Zero, 0) != 0) return null;
+        Voice v = new Voice { Bytes = (uint)(pcm.Length * 2) };
         v.Data = Marshal.AllocHGlobal(pcm.Length * 2);
         Marshal.Copy(pcm, 0, v.Data, pcm.Length);
         v.Hdr = Marshal.AllocHGlobal(HdrSize);
-        Marshal.StructureToPtr(new WaveHdr { Data = v.Data, Length = (uint)(pcm.Length * 2) }, v.Hdr, false);
-        waveOutPrepareHeader(v.Out, v.Hdr, HdrSize);
         return v;
+    }
+
+    static bool Open(Voice v)
+    {
+        WaveFormat f = new WaveFormat { Tag = 1, Channels = 1, Rate = Rate, BytesPerSec = Rate * 2, Align = 2, Bits = 16 };
+        if (waveOutOpen(out v.Out, 0xFFFFFFFF, ref f, IntPtr.Zero, IntPtr.Zero, 0) != 0) { v.Out = IntPtr.Zero; return false; }
+        Marshal.StructureToPtr(new WaveHdr { Data = v.Data, Length = v.Bytes }, v.Hdr, false);
+        waveOutPrepareHeader(v.Out, v.Hdr, HdrSize);
+        return true;
+    }
+
+    static void Close(Voice v)
+    {
+        if (v.Out == IntPtr.Zero) return;
+        waveOutReset(v.Out);
+        waveOutUnprepareHeader(v.Out, v.Hdr, HdrSize);
+        waveOutClose(v.Out);
+        v.Out = IntPtr.Zero;
     }
 
     public void Play(Sfx s)
     {
-        if (!Muted && voices.Count > 0 && !queue.IsAddingCompleted) queue.Add(s);
+        if (!Muted && !queue.IsAddingCompleted) queue.Add(s);
     }
 
     public bool PlayNow(Sfx s)
     {
         Voice v;
         if (!voices.TryGetValue(s, out v)) return false;
-        waveOutReset(v.Out);                       // 같은 소리가 울리는 중이면 처음부터 다시
-        return waveOutWrite(v.Out, v.Hdr, HdrSize) == 0;
+        lock (v)
+        {
+            if (v.Out != IntPtr.Zero)
+            {
+                waveOutReset(v.Out);               // 같은 소리가 울리는 중이면 처음부터 다시
+                if (waveOutWrite(v.Out, v.Hdr, HdrSize) == 0) return true;
+            }
+            // 이어폰을 뽑는 등 장치가 바뀌었으면 다시 연다
+            if (retryAt != 0 && Environment.TickCount - retryAt < 0) return false;
+            Close(v);
+            if (Open(v)) { retryAt = 0; return waveOutWrite(v.Out, v.Hdr, HdrSize) == 0; }
+            retryAt = Environment.TickCount + 2000;
+            return false;
+        }
     }
 
-    public void Stop() { foreach (Voice v in voices.Values) waveOutReset(v.Out); }
+    public void Stop()
+    {
+        foreach (Voice v in voices.Values) lock (v) if (v.Out != IntPtr.Zero) waveOutReset(v.Out);
+    }
 
     public void Dispose()
     {
@@ -90,9 +121,7 @@ public class SoundBank : IDisposable
         worker.Join();                             // 재생 중인 버퍼를 해제하지 않도록 먼저 끝냄
         foreach (Voice v in voices.Values)
         {
-            waveOutReset(v.Out);
-            waveOutUnprepareHeader(v.Out, v.Hdr, HdrSize);
-            waveOutClose(v.Out);
+            Close(v);
             Marshal.FreeHGlobal(v.Hdr);
             Marshal.FreeHGlobal(v.Data);
         }
